@@ -41,30 +41,58 @@ struct SetupView: View {
     @State private var smtpPort = "465"
     @State private var startTLS = false
     @State private var busy = false
+    @State private var finding = false
     @State private var message: String?
+    @State private var info: String?
+
+    private func fill(_ c: ServerCandidate) {
+        imapHost = c.imapHost
+        imapPort = String(c.imapPort)
+        smtpHost = c.smtpHost
+        smtpPort = String(c.smtpPort)
+        startTLS = c.smtpStartTLS
+    }
 
     private func applyGuess() {
-        let g = Account.guess(email: email)
-        imapHost = g.imapHost
-        imapPort = String(g.imapPort)
-        smtpHost = g.smtpHost
-        smtpPort = String(g.smtpPort)
-        startTLS = g.smtpStartTLS
+        let addr = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let at = addr.firstIndex(of: "@"), at < addr.index(before: addr.endIndex) else { return }
+        let g = Account.guess(email: addr)
+        fill(ServerCandidate(imapHost: g.imapHost, imapPort: g.imapPort, smtpHost: g.smtpHost, smtpPort: g.smtpPort, smtpStartTLS: g.smtpStartTLS))
+    }
+
+    private func findServers() {
+        let addr = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard addr.contains("@") else { return }
+        finding = true
+        info = nil
+        message = nil
+        Task {
+            let list = await ServerFinder.candidates(for: addr)
+            if let first = list.first {
+                fill(first)
+                info = "Server settings filled. Sign in also tries other common servers if these do not work."
+            } else {
+                info = "No server settings found. Sign in will still try common server names."
+            }
+            finding = false
+        }
     }
 
     private func buildAccount() -> Account {
-        var acc = Account.guess(email: email)
+        var acc = Account.guess(email: email.trimmingCharacters(in: .whitespacesAndNewlines))
         acc.displayName = displayName.trimmingCharacters(in: .whitespaces)
-        acc.imapHost = imapHost.trimmingCharacters(in: .whitespaces)
-        acc.imapPort = Int(imapPort.trimmingCharacters(in: .whitespaces)) ?? 993
-        acc.smtpHost = smtpHost.trimmingCharacters(in: .whitespaces)
-        acc.smtpPort = Int(smtpPort.trimmingCharacters(in: .whitespaces)) ?? 465
+        let ih = imapHost.trimmingCharacters(in: .whitespaces)
+        let sh = smtpHost.trimmingCharacters(in: .whitespaces)
+        if !ih.isEmpty { acc.imapHost = ih }
+        acc.imapPort = Int(imapPort.trimmingCharacters(in: .whitespaces)) ?? acc.imapPort
+        if !sh.isEmpty { acc.smtpHost = sh }
+        acc.smtpPort = Int(smtpPort.trimmingCharacters(in: .whitespaces)) ?? acc.smtpPort
         acc.smtpStartTLS = startTLS
         return acc
     }
 
     private var canSignIn: Bool {
-        email.contains("@") && !password.isEmpty && !imapHost.isEmpty && !smtpHost.isEmpty && !busy
+        email.contains("@") && !password.isEmpty && !busy
     }
 
     var body: some View {
@@ -84,12 +112,23 @@ struct SetupView: View {
                 }
 
                 Section {
-                    Button("Fill servers from my address") {
+                    Button {
                         applyGuess()
+                    } label: {
+                        Text("Fill servers from my address")
                     }
                     .disabled(!email.contains("@"))
+                    Button {
+                        findServers()
+                    } label: {
+                        HStack {
+                            if finding { ProgressView() }
+                            Text(finding ? "Looking for servers…" : "Find servers automatically")
+                        }
+                    }
+                    .disabled(!email.contains("@") || finding)
                 } footer: {
-                    Text("Fills the IMAP and SMTP servers for common providers. For any other domain it guesses mail.<yourdomain>; edit the hosts below if your company uses different ones.")
+                    Text("Server names are filled as you type. Sign in tries the listed servers first, then other common server names for your domain, so you can leave these fields as they are.")
                 }
 
                 Section("Incoming mail (IMAP)") {
@@ -109,6 +148,12 @@ struct SetupView: View {
                     Toggle("Use STARTTLS (usually port 587)", isOn: $startTLS)
                 }
 
+                if let m = info {
+                    Section {
+                        Text(m).foregroundStyle(.secondary).font(.footnote)
+                    }
+                }
+
                 if let m = message {
                     Section {
                         Text(m).foregroundStyle(.red).font(.footnote)
@@ -121,18 +166,26 @@ struct SetupView: View {
                     } label: {
                         HStack {
                             if busy { ProgressView() }
-                            Text(busy ? "Signing in…" : "Sign in")
+                            Text(busy ? "Signing in… trying servers" : "Sign in")
                         }
                     }
                     .disabled(!canSignIn)
+                } footer: {
+                    if busy {
+                        Text("Sign in tries your listed servers and other common servers for your domain. This can take up to a minute.")
+                    }
                 }
             }
             .navigationTitle("MailTrack")
+            .onChange(of: email) { _, _ in
+                applyGuess()
+            }
         }
     }
 
     private func signIn() {
         message = nil
+        info = nil
         busy = true
         let acc = buildAccount()
         let pw = password

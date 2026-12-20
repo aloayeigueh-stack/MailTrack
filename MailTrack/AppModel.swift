@@ -30,15 +30,21 @@ final class AppModel: ObservableObject {
     var password: String? { Keychain.load(key: "password") }
 
     func signIn(account acc: Account, password pw: String) async throws {
-        let box = try await Task.detached(priority: .userInitiated) {
-            try MailService.testInbox(acc, password: pw)
-        }.value
-        _ = box
+        var entered: ServerCandidate? = nil
+        if !acc.imapHost.isEmpty && !acc.smtpHost.isEmpty {
+            entered = ServerCandidate(
+                imapHost: acc.imapHost, imapPort: acc.imapPort,
+                smtpHost: acc.smtpHost, smtpPort: acc.smtpPort,
+                smtpStartTLS: acc.smtpStartTLS
+            )
+        }
+        let candidates = await ServerFinder.candidates(for: acc.email)
+        let chosen = try await ServerFinder.signIn(preferred: acc, entered: entered, candidates: candidates, password: pw)
         Keychain.save(pw, key: "password")
-        if let data = try? JSONEncoder().encode(acc) {
+        if let data = try? JSONEncoder().encode(chosen) {
             defaults.set(data, forKey: "MailTrack.account")
         }
-        account = acc
+        account = chosen
         inbox = []
         inboxLoaded = false
         inboxFetchedAt = .distantPast

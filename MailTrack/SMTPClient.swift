@@ -5,12 +5,14 @@ final class SMTPSession {
     private let host: String
     private let port: Int
     private let startTLS: Bool
+    private let connectTimeout: TimeInterval
     private var sock: LineSocket?
 
-    init(host: String, port: Int, startTLS: Bool) {
+    init(host: String, port: Int, startTLS: Bool, timeout: TimeInterval = 30) {
         self.host = host
         self.port = port
         self.startTLS = startTLS
+        self.connectTimeout = timeout
     }
 
     private func reply(expected: [Int], _ what: String) throws -> String {
@@ -38,7 +40,7 @@ final class SMTPSession {
     }
 
     func connect() throws {
-        let s = try LineSocket(host: host, port: port, implicitTLS: !startTLS)
+        let s = try LineSocket(host: host, port: port, implicitTLS: !startTLS, timeout: connectTimeout)
         sock = s
         _ = try reply(expected: [220], "greeting")
     }
@@ -126,8 +128,8 @@ enum SMTP {
         try s.send(from: account.email, to: to, message: message)
     }
 
-    static func test(account: Account, password: String) throws {
-        let s = SMTPSession(host: account.smtpHost, port: account.smtpPort, startTLS: account.smtpStartTLS)
+    static func test(account: Account, password: String, timeout: TimeInterval = 30) throws {
+        let s = SMTPSession(host: account.smtpHost, port: account.smtpPort, startTLS: account.smtpStartTLS, timeout: timeout)
         try s.connect()
         defer { s.close() }
         let caps = try s.hello()

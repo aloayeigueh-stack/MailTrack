@@ -10,20 +10,33 @@ struct IMAPLine {
 final class IMAPSession {
     private let host: String
     private let port: Int
+    private let connectTimeout: TimeInterval
     private var sock: LineSocket?
     private var tagN = 0
 
-    init(host: String, port: Int) {
+    init(host: String, port: Int, timeout: TimeInterval = 30) {
         self.host = host
         self.port = port
+        self.connectTimeout = timeout
     }
 
     func open() throws {
-        let s = try LineSocket(host: host, port: port, implicitTLS: true)
+        // Port 993 is implicit TLS. Port 143 starts plain and switches with STARTTLS.
+        let useStartTLS = port == 143
+        let s = try LineSocket(host: host, port: port, implicitTLS: !useStartTLS, timeout: connectTimeout)
         sock = s
         let greeting = try s.readLine()
         guard greeting.hasPrefix("* OK") || greeting.hasPrefix("* PREAUTH") else {
             throw MailError.protocolError("The IMAP server refused the connection: \(greeting)")
+        }
+        if useStartTLS {
+            let tag = nextTag()
+            try s.write("\(tag) STARTTLS\r\n")
+            let answer = try s.readLine()
+            guard answer.hasPrefix(tag + " OK") else {
+                throw MailError.protocolError("The IMAP server did not accept STARTTLS: \(answer)")
+            }
+            s.startTLS()
         }
     }
 
@@ -166,8 +179,8 @@ final class IMAPSession {
 
 /// Entry points the app calls from a background task.
 enum MailService {
-    static func testInbox(_ acc: Account, password: String) throws -> Int {
-        let s = IMAPSession(host: acc.imapHost, port: acc.imapPort)
+    static func testInbox(_ acc: Account, password: String, timeout: TimeInterval = 30) throws -> Int {
+        let s = IMAPSession(host: acc.imapHost, port: acc.imapPort, timeout: timeout)
         try s.open()
         defer { s.close() }
         try s.login(email: acc.email, password: password)
