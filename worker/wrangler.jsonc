@@ -1,0 +1,15 @@
+{
+  // MailTrack open tracker. One D1 database holds the sent mails and their opens.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mailtrack-tracker",
+  "main": "worker.js",
+  "no_bundle": true,
+  "compatibility_date": "2026-01-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mailtrack",
+      "database_id": "8736fc58-4464-4eaa-ae76-df45eec0c9ac"
+    }
+  ]
+}

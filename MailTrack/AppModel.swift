@@ -1,0 +1,246 @@
+import Foundation
+import UserNotifications
+import BackgroundTasks
+
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+    static let refreshTaskID = "com.iadvocacy.mailtrack.refresh"
+
+    @Published var account: Account?
+    @Published var inbox: [MailSummary] = []
+    @Published var tracked: [TrackedMail] = []
+    @Published var loadingInbox = false
+    @Published var loadingTracked = false
+    @Published var inboxLoaded = false
+    @Published var errorMessage: String?
+
+    private let defaults = UserDefaults.standard
+    private var inboxFetchedAt = Date.distantPast
+    private var baselineDone = false
+
+    private init() {
+        if let data = defaults.data(forKey: "MailTrack.account"),
+           let acc = try? JSONDecoder().decode(Account.self, from: data) {
+            account = acc
+        }
+        baselineDone = defaults.bool(forKey: "MailTrack.baselineDone")
+        tracked = loadLocalSent().sorted { $0.sentAt > $1.sentAt }
+    }
+
+    var password: String? { Keychain.load(key: "password") }
+
+    func signIn(account acc: Account, password pw: String) async throws {
+        let box = try await Task.detached(priority: .userInitiated) {
+            try MailService.testInbox(acc, password: pw)
+        }.value
+        _ = box
+        Keychain.save(pw, key: "password")
+        if let data = try? JSONEncoder().encode(acc) {
+            defaults.set(data, forKey: "MailTrack.account")
+        }
+        account = acc
+        inbox = []
+        inboxLoaded = false
+        inboxFetchedAt = .distantPast
+        await requestNotifications()
+        await loadInbox(force: true)
+        await refreshTracker()
+    }
+
+    func testSignIn(account acc: Account, password pw: String, smtp: Bool) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            if smtp {
+                try SMTP.test(account: acc, password: pw)
+            } else {
+                _ = try MailService.testInbox(acc, password: pw)
+            }
+        }.value
+    }
+
+    func signOut() {
+        Keychain.delete(key: "password")
+        defaults.removeObject(forKey: "MailTrack.account")
+        account = nil
+        inbox = []
+        inboxLoaded = false
+        errorMessage = nil
+    }
+
+    func updateTrackerURL(_ url: String) {
+        guard var acc = account else { return }
+        acc.trackerURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        account = acc
+        if let data = try? JSONEncoder().encode(acc) {
+            defaults.set(data, forKey: "MailTrack.account")
+        }
+    }
+
+    func requestNotifications() async {
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        }
+    }
+
+    func onForeground() async {
+        guard account != nil else { return }
+        await requestNotifications()
+        await refreshTracker()
+        if Date().timeIntervalSince(inboxFetchedAt) > 60 {
+            await loadInbox(force: true)
+        }
+    }
+
+    func loadInbox(force: Bool) async {
+        guard let acc = account, let pw = password, !loadingInbox else { return }
+        if !force && Date().timeIntervalSince(inboxFetchedAt) < 30 { return }
+        loadingInbox = true
+        errorMessage = nil
+        do {
+            let list = try await Task.detached(priority: .userInitiated) {
+                try MailService.fetchInbox(acc, password: pw)
+            }.value
+            inbox = list
+            inboxFetchedAt = Date()
+            inboxLoaded = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        loadingInbox = false
+    }
+
+    func message(uid: Int) async throws -> MailBody {
+        guard let acc = account, let pw = password else {
+            throw MailError.auth("Sign in first.")
+        }
+        let body = try await Task.detached(priority: .userInitiated) {
+            try MailService.fetchMessage(acc, password: pw, uid: uid)
+        }.value
+        if let i = inbox.firstIndex(where: { $0.uid == uid }) {
+            let s = inbox[i]
+            inbox[i] = MailSummary(uid: s.uid, from: s.from, to: s.to, subject: s.subject, date: s.date, seen: true)
+        }
+        return body
+    }
+
+    /// Sends one tracked email. Returns nil on success, or the error text.
+    func send(to rawTo: String, subject: String, body: String) async -> String? {
+        guard let acc = account, let pw = password else { return "Sign in first." }
+        let recipients = rawTo
+            .split(whereSeparator: { ",;".contains($0) })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !recipients.isEmpty else { return "Add at least one recipient." }
+        let id = AppModel.randomID()
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try SMTP.send(account: acc, password: pw, to: recipients, subject: subject, body: body, trackingID: id)
+            }.value
+        } catch {
+            return error.localizedDescription
+        }
+        let mail = TrackedMail(
+            id: id,
+            to: recipients.joined(separator: ", "),
+            subject: subject.isEmpty ? "(no subject)" : subject,
+            sentAt: Date().timeIntervalSince1970 * 1000,
+            opens: []
+        )
+        addLocalSent(mail)
+        do {
+            try await TrackerClient.registerSent(base: acc.trackerURL, id: id, to: mail.to, subject: mail.subject)
+        } catch {
+            errorMessage = "Sent, but the tracker did not record it: \(error.localizedDescription)"
+        }
+        return nil
+    }
+
+    func refreshTracker() async {
+        guard let acc = account, !loadingTracked else { return }
+        loadingTracked = true
+        do {
+            let remote = try await TrackerClient.fetchOpens(base: acc.trackerURL)
+            merge(remote)
+            if !baselineDone {
+                baselineDone = true
+                defaults.set(true, forKey: "MailTrack.baselineDone")
+                for m in tracked {
+                    defaults.set(m.opens.count, forKey: "MailTrack.seen.\(m.id)")
+                }
+            } else {
+                await notifyNewOpens()
+            }
+        } catch {
+            if tracked.isEmpty { errorMessage = error.localizedDescription }
+        }
+        loadingTracked = false
+    }
+
+    private func merge(_ remote: [TrackedMail]) {
+        var byId: [String: TrackedMail] = [:]
+        for m in remote { byId[m.id] = m }
+        for local in loadLocalSent() {
+            if let r = byId[local.id] {
+                byId[local.id] = TrackedMail(id: local.id, to: r.to, subject: r.subject, sentAt: r.sentAt, opens: r.opens)
+            } else {
+                byId[local.id] = local
+            }
+        }
+        tracked = byId.values.sorted { $0.sentAt > $1.sentAt }
+    }
+
+    private func notifyNewOpens() async {
+        let center = UNUserNotificationCenter.current()
+        for m in tracked {
+            let key = "MailTrack.seen.\(m.id)"
+            let seen = defaults.integer(forKey: key)
+            if m.opens.count > seen, let last = m.opens.last?.date {
+                let content = UNMutableNotificationContent()
+                content.title = "Email opened"
+                content.body = "\"\(m.subject)\" to \(m.to) was opened at \(AppModel.timeString(last))."
+                content.sound = .default
+                let request = UNNotificationRequest(
+                    identifier: "open-\(m.id)-\(Int(last.timeIntervalSince1970))",
+                    content: content,
+                    trigger: nil
+                )
+                try? await center.add(request)
+                defaults.set(m.opens.count, forKey: key)
+            }
+        }
+    }
+
+    private func loadLocalSent() -> [TrackedMail] {
+        guard let data = defaults.data(forKey: "MailTrack.localSent"),
+              let list = try? JSONDecoder().decode([TrackedMail].self, from: data) else { return [] }
+        return list
+    }
+
+    private func addLocalSent(_ mail: TrackedMail) {
+        var list = loadLocalSent()
+        list.removeAll { $0.id == mail.id }
+        list.insert(mail, at: 0)
+        if list.count > 200 { list = Array(list.prefix(200)) }
+        if let data = try? JSONEncoder().encode(list) {
+            defaults.set(data, forKey: "MailTrack.localSent")
+        }
+        tracked.removeAll { $0.id == mail.id }
+        tracked.insert(mail, at: 0)
+        tracked.sort { $0.sentAt > $1.sentAt }
+    }
+
+    static func scheduleBackgroundRefresh() {
+        let req = BGAppRefreshTaskRequest(identifier: refreshTaskID)
+        req.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(req)
+    }
+
+    static func randomID() -> String {
+        UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    }
+
+    static func timeString(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
+    }
+}

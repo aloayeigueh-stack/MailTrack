@@ -1,0 +1,85 @@
+name: iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'MailTrack/**'
+      - 'project.yml'
+      - '.github/workflows/ios.yml'
+
+jobs:
+  ipa:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)"/\1/p' project.yml | head -1)
+          if [ -z "$version" ]; then echo "no MARKETING_VERSION in project.yml"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Build for a real device, unsigned
+        run: |
+          xcodebuild \
+            -project MailTrack.xcodeproj \
+            -scheme MailTrack \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package the IPA
+        run: |
+          APP="build/Build/Products/Release-iphoneos/MailTrack.app"
+          if [ ! -d "$APP" ]; then
+            echo "The app bundle was not produced:"
+            ls -R build/Build/Products || true
+            exit 1
+          fi
+          rm -rf Payload MailTrack-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry MailTrack-unsigned.ipa Payload
+          ls -lh MailTrack-unsigned.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MailTrack-unsigned-ipa-${{ matrix.os }}
+          path: MailTrack-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish the IPA as a release
+        if: matrix.os == 'macos-15-intel'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: MailTrack ${{ steps.version.outputs.version }} (build ${{ github.run_number }})
+          body: |
+            Unsigned IPA for sideloading, built from commit ${{ github.sha }}.
+            Install it with a signing tool on the device; it cannot be installed as-is.
+
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          files: MailTrack-unsigned.ipa
+          overwrite_files: true
+          make_latest: true

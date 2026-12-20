@@ -1,0 +1,136 @@
+import Foundation
+
+/// A small SMTP client: implicit TLS on 465, or STARTTLS on 587.
+final class SMTPSession {
+    private let host: String
+    private let port: Int
+    private let startTLS: Bool
+    private var sock: LineSocket?
+
+    init(host: String, port: Int, startTLS: Bool) {
+        self.host = host
+        self.port = port
+        self.startTLS = startTLS
+    }
+
+    private func reply(expected: [Int], _ what: String) throws -> String {
+        guard let s = sock else { throw MailError.connection("Not connected.") }
+        var lines: [String] = []
+        var code = 0
+        while true {
+            let line = try s.readLine()
+            lines.append(line)
+            if line.count >= 3, let c = Int(line.prefix(3)) { code = c }
+            if line.count >= 4 {
+                let idx = line.index(line.startIndex, offsetBy: 3)
+                if line[idx] == "-" { continue }
+            }
+            break
+        }
+        let text = lines.joined(separator: "\n")
+        if !expected.contains(code) {
+            if code == 535 || code == 534 || code == 530 {
+                throw MailError.auth("Sign-in failed: \(text)")
+            }
+            throw MailError.protocolError("The mail server said (during \(what)): \(text)")
+        }
+        return text
+    }
+
+    func connect() throws {
+        let s = try LineSocket(host: host, port: port, implicitTLS: !startTLS)
+        sock = s
+        _ = try reply(expected: [220], "greeting")
+    }
+
+    /// Says hello, switches to TLS first when STARTTLS is used, and returns the server's capabilities.
+    func hello() throws -> String {
+        guard let s = sock else { throw MailError.connection("Not connected.") }
+        try s.write("EHLO mailtrack.local\r\n")
+        var caps = try reply(expected: [250], "hello")
+        if startTLS {
+            try s.write("STARTTLS\r\n")
+            _ = try reply(expected: [220], "starttls")
+            s.startTLS()
+            try s.write("EHLO mailtrack.local\r\n")
+            caps = try reply(expected: [250], "hello after starttls")
+        }
+        return caps
+    }
+
+    func login(user: String, password: String, caps: String) throws {
+        guard let s = sock else { throw MailError.connection("Not connected.") }
+        let upper = caps.uppercased()
+        if upper.contains("PLAIN") {
+            let token = Data("\u{0}\(user)\u{0}\(password)".utf8).base64EncodedString()
+            try s.write("AUTH PLAIN \(token)\r\n")
+            _ = try reply(expected: [235], "sign-in")
+        } else if upper.contains("LOGIN") {
+            try s.write("AUTH LOGIN\r\n")
+            _ = try reply(expected: [334], "sign-in")
+            try s.write(Data(user.utf8).base64EncodedString() + "\r\n")
+            _ = try reply(expected: [334], "sign-in user")
+            try s.write(Data(password.utf8).base64EncodedString() + "\r\n")
+            _ = try reply(expected: [235], "sign-in password")
+        } else {
+            throw MailError.auth("The mail server does not offer sign-in (AUTH) for sending. SMTP AUTH may be turned off for this mailbox, or the provider blocks app sign-in.")
+        }
+    }
+
+    func send(from: String, to: [String], message: String) throws {
+        guard let s = sock else { throw MailError.connection("Not connected.") }
+        try s.write("MAIL FROM:<\(from)>\r\n")
+        _ = try reply(expected: [250], "sender")
+        for recipient in to {
+            try s.write("RCPT TO:<\(recipient)>\r\n")
+            _ = try reply(expected: [250, 251], "recipient \(recipient)")
+        }
+        try s.write("DATA\r\n")
+        _ = try reply(expected: [354], "data")
+        var base = message
+        if base.hasSuffix("\r\n") { base = String(base.dropLast(2)) }
+        var out = ""
+        for line in base.components(separatedBy: "\r\n") {
+            out += (line.hasPrefix(".") ? "." + line : line) + "\r\n"
+        }
+        out += ".\r\n"
+        try s.write(out)
+        _ = try reply(expected: [250], "message")
+    }
+
+    func close() {
+        if sock != nil {
+            try? sock?.write("QUIT\r\n")
+        }
+        sock?.close()
+        sock = nil
+    }
+}
+
+enum SMTP {
+    static func send(account: Account, password: String, to: [String], subject: String, body: String, trackingID: String) throws {
+        let message = MIME.buildMessage(
+            fromName: account.displayName,
+            fromAddress: account.email,
+            to: to,
+            subject: subject,
+            body: body,
+            trackingID: trackingID,
+            trackerBase: account.trackerURL
+        )
+        let s = SMTPSession(host: account.smtpHost, port: account.smtpPort, startTLS: account.smtpStartTLS)
+        try s.connect()
+        defer { s.close() }
+        let caps = try s.hello()
+        try s.login(user: account.email, password: password, caps: caps)
+        try s.send(from: account.email, to: to, message: message)
+    }
+
+    static func test(account: Account, password: String) throws {
+        let s = SMTPSession(host: account.smtpHost, port: account.smtpPort, startTLS: account.smtpStartTLS)
+        try s.connect()
+        defer { s.close() }
+        let caps = try s.hello()
+        try s.login(user: account.email, password: password, caps: caps)
+    }
+}
