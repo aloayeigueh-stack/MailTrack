@@ -2,6 +2,11 @@
 
 Last updated: 2026-12-20
 
+## Shipped build
+
+- **1.0 (build 1)** — commit `87d0790`, run `50667781067` on `soryrdh/MailTrack` (macos-15-intel leg succeeded), artifact `17382771633`, IPA **215,347 bytes**, md5 `59f1db25c6716064b647b1a93671f7f0`, arm64, bundle `org.iadvocacy.mailtrack`, version 1.0 (1). On `G:\\My Drive\\MailTrack.ipa` and `artifacts/MailTrack-unsigned.ipa` (md5 identical). Release `build-1` on `soryrdh`, `aloayeigueh-stack` (id `490325511`) and `n2dckjj6nn-arch` (id `490325637`), asset `MailTrack-unsigned.ipa`. **Compile and md5 only: no phone has run it.**
+- **Next step:** install the IPA, sign in with the company address and an app password, read the inbox, send a tracked mail, open it on another address with images allowed, check the Opens tab and the notification. Next version 1.5 (build 2).
+
 ## What it is
 
 An iPhone app (SwiftUI, iOS 17, no third-party packages) to sign in to a company
