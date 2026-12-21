@@ -1,12 +1,14 @@
 # MailTrack — repo handoff
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Shipped build
 
-- **1.5 (build 2)** — commit `81d8dc4`, run `50672543840` on `soryrdh/MailTrack` (macos-15-intel leg succeeded), artifact `17385265665`, IPA **1,642,227 bytes**, md5 `4f7c3b26fd82dc88e8db80d994bc3a7a`, arm64, bundle `org.iadvocacy.mailtrack`, version 1.5 (2), with the app icon (`Assets.car`, `AppIcon60x60@2x.png`, `CFBundleIconName` in the plist). On `G:\\My Drive\\MailTrack.ipa`, `artifacts/MailTrack-unsigned.ipa` and `artifacts/build-2/MailTrack-unsigned.ipa` (md5 identical). Release `build-2` "MailTrack 1.5 (build 2)" on `soryrdh` (id `490359900`, asset `912335043`), `aloayeigueh-stack` (id `490361808`, asset `912344929`) and `n2dckjj6nn-arch` (id `490361978`, asset `912345846`), asset `MailTrack-unsigned.ipa`; both mirror assets downloaded back with the same md5. **Compile and md5 only: no phone has run it.** The owner tried 1.0 and said: "i input the correct details, it wont login" and asked "add an app icon". This build answers both, not yet tried on a real server or phone.
+- ****Shipped build: 2.5 (build 5)**, commit `fb77fe6`, run `50748052825` (run #5) on `soryrdh/MailTrack` (both legs succeeded; Drive and mirrors use the macos-26 artifact `17415451408`), IPA **1,644,944 bytes**, md5 `3f0429731bac155bf3eb11c7138a56b7`, arm64, bundle `org.iadvocacy.mailtrack`, version 2.5 (4) with the app icon, at `mailtrack/artifacts/MailTrack-unsigned.ipa`, `mailtrack/artifacts/build-5/MailTrack-unsigned.ipa` and `G:\\My Drive\\MailTrack.ipa` (md5 identical). Release `build-5` "MailTrack 2.5 (build 5)" on `soryrdh` (id `490826734`, asset `914521344` by CI, macos-15-intel leg), `aloayeigueh-stack` (id `490828290`, asset `914527260`) and `n2dckjj6nn-arch` (id `490828482`, asset `914528077`), asset `MailTrack-unsigned.ipa`; both mirror assets downloaded back with the same md5. **Compile and md5 only: no phone has run it.** Sign-in now uses only the IMAP and SMTP servers typed on the Setup screen; all guessing, autoconfig, MX lookup and fallback hosts are removed. The Setup screen no longer fills servers or has the find button; Sign in needs both hosts.
+- **Previous shipped build: 2.0 (build 4)** — commits `528feee` + `27f0f3c`, run `50744055937` (run #4) on `soryrdh/MailTrack` (macos-15-intel leg succeeded, macos-26 leg cancelled by GitHub), artifact `17413578374`, IPA **1,666,251 bytes**, md5 `b7aa0b2282aaeccdcfe74304d19290f5`, arm64, bundle `org.iadvocacy.mailtrack`, version 2.0 (3), with the app icon (`Assets.car`, `AppIcon60x60@2x.png`, `CFBundleIconName` in the plist). On `G:\\My Drive\\MailTrack.ipa`, `artifacts/MailTrack-unsigned.ipa` and `artifacts/build-4/MailTrack-unsigned.ipa` (md5 identical). Release `build-4` "MailTrack 2.0 (build 4)" on `soryrdh` (id `490802660`, asset `914422678`, by CI), `aloayeigueh-stack` (id `490813441`, asset `914468225`) and `n2dckjj6nn-arch` (id `490813581`, asset `914468731`), asset `MailTrack-unsigned.ipa`; both mirror assets downloaded back with the same md5. **Compile and md5 only: no phone has run it.** Adds the sign-in server log and Hostinger servers.
+- **Previous shipped build: 1.5 (build 2)** — commit `81d8dc4`, run `50672543840` on `soryrdh/MailTrack` (macos-15-intel leg succeeded), artifact `17385265665`, IPA **1,642,227 bytes**, md5 `4f7c3b26fd82dc88e8db80d994bc3a7a`, arm64, bundle `org.iadvocacy.mailtrack`, version 1.5 (2), with the app icon (`Assets.car`, `AppIcon60x60@2x.png`, `CFBundleIconName` in the plist). On `G:\\My Drive\\MailTrack.ipa`, `artifacts/MailTrack-unsigned.ipa` and `artifacts/build-2/MailTrack-unsigned.ipa` (md5 identical). Release `build-2` "MailTrack 1.5 (build 2)" on `soryrdh` (id `490359900`, asset `912335043`), `aloayeigueh-stack` (id `490361808`, asset `912344929`) and `n2dckjj6nn-arch` (id `490361978`, asset `912345846`), asset `MailTrack-unsigned.ipa`; both mirror assets downloaded back with the same md5. **Compile and md5 only: no phone has run it.** The owner tried 1.0 and said: "i input the correct details, it wont login" and asked "add an app icon". This build answers both, not yet tried on a real server or phone.
 - **Previous shipped build: 1.0 (build 1)** — commit `87d0790`, run `50667781067`, artifact `17382771633`, IPA **215,347 bytes**, md5 `59f1db25c6716064b647b1a93671f7f0`, release `build-1` (mirror ids `490325511` / `490325637`).
-- **Next step:** install `G:\\My Drive\\MailTrack.ipa` (1.5, build 2), sign in with the company address and an app password (server fields fill in as you type; Sign in also tries other servers), read the inbox, send a tracked mail, open it elsewhere with images allowed, check the Opens tab and the notification. If a bug shows, bump `MARKETING_VERSION` 1.5 → 2.0 and `CURRENT_PROJECT_VERSION` 2 → 3 in `project.yml`. Still open in the portfolio handoff: §5 item 3 names NOOK n116 while shipped is n129.
+- **Next step:** install `G:\\My Drive\\MailTrack.ipa` (2.5, build 5), type `imap.hostinger.com` (993) and `smtp.hostinger.com` (465, or 587 STARTTLS), the mailbox address and password, and sign in. The 2.0 log showed Hostinger rejected the password (`AUTHENTICATIONFAILED`), so the password or user name needs a check in hPanel. If it still fails, copy the server log and send it. If a bug shows, bump `MARKETING_VERSION` 2.5 → 3.0 and `CURRENT_PROJECT_VERSION` 4 → 5 in `project.yml`.
 
 ## What it is
 
@@ -36,20 +38,17 @@ display name MailTrack.
   SELECT INBOX, UID FETCH headers of the last 50, UID FETCH one message, mark seen.
 - `MailTrack/SMTPClient.swift` — SMTP: implicit TLS (465) or STARTTLS (587),
   AUTH PLAIN/LOGIN, dot-stuffed DATA.
-- `MailTrack/ServerFinder.swift` — finds servers at sign-in: Mozilla autoconfig
-  (`autoconfig.<domain>`, `autoconfig.thunderbird.net/v1.1/<domain>`), MX lookup
-  over DNS-over-HTTPS (Cloudflare) mapped to known providers, then common hosts
-  (`mail.`, `imap.`/`smtp.`) on IMAP 993/143 and SMTP 465/587 STARTTLS. Tries
-  IMAP sign-in then SMTP sign-in per candidate (10 s connect timeout) and saves
-  the first full match. If IMAP works but SMTP does not, that account is kept.
+- `MailTrack/ServerFinder.swift` — `ServerCandidate` and `signIn`: uses only the IMAP and SMTP servers typed on the Setup screen (no guessing, autoconfig, MX lookup or fallback hosts); IMAP sign-in then SMTP sign-in once, 15 s timeout; each try is reported through `onAttempt`.
+- `MailTrack/SignInLog.swift` — sign-in log entries (time, stage, server,
+  OK/failed, full error text) kept in UserDefaults (up to 400).
 - `MailTrack/MIME.swift` — builds multipart/alternative text + HTML with the
   pixel `<tracker>/open/<id>.gif`; parses incoming headers, encoded words,
   quoted-printable/base64 parts, HTML-only bodies (tags stripped).
 - `MailTrack/Tracker.swift` — registers sent mails, polls opens.
 - `MailTrack/AppModel.swift` — state, Keychain password, local sent log,
-  local notifications for new opens, BGAppRefreshTask `com.iadvocacy.mailtrack.refresh`.
-- `MailTrack/Views.swift` — Setup (server fields fill as the email is typed;
-  "Find servers automatically" button), Inbox, Message, Write, Opens, Settings.
+  local notifications for new opens, BGAppRefreshTask `com.iadvocacy.mailtrack.refresh`,
+  `signInLog` and `clearSignInLog()`.
+- `MailTrack/Views.swift` — Setup (server fields typed by hand, no auto-fill or find button; Sign in needs email, password, IMAP host and SMTP host; "Server log (sign-in details)" link and "Open server log" after a failed sign-in), `SignInLogView` (full error text, Copy, Clear), Inbox, Message, Write, Opens, Settings (server log link).
 - `MailTrack/Models.swift` — Account (with server guess for common providers),
   MailSummary, MailBody, TrackedMail.
 - `MailTrack/Assets.xcassets/AppIcon.appiconset/AppIcon.png` — 1024×1024 opaque
