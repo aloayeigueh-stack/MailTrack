@@ -233,11 +233,11 @@ struct SignInLogView: View {
                         Spacer()
                         Text(e.ok ? "OK" : "FAILED")
                             .font(.caption).bold()
-                            .foregroundStyle(e.ok ? .green : .red)
+                            .foregroundStyle(e.ok ? Color.green : Color.red)
                     }
                     Text(e.message)
                         .font(.footnote)
-                        .foregroundStyle(e.ok ? .primary : .red)
+                        .foregroundStyle(e.ok ? Color.primary : Color.red)
                         .textSelection(.enabled)
                     Text(e.time, format: .dateTime.hour().minute().second())
                         .font(.caption2)
