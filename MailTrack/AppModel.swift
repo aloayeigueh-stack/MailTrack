@@ -13,6 +13,7 @@ final class AppModel: ObservableObject {
     @Published var loadingTracked = false
     @Published var inboxLoaded = false
     @Published var errorMessage: String?
+    @Published var signInLog: [SignInEntry] = []
 
     private let defaults = UserDefaults.standard
     private var inboxFetchedAt = Date.distantPast
@@ -25,11 +26,19 @@ final class AppModel: ObservableObject {
         }
         baselineDone = defaults.bool(forKey: "MailTrack.baselineDone")
         tracked = loadLocalSent().sorted { $0.sentAt > $1.sentAt }
+        signInLog = SignInLog.load()
     }
 
     var password: String? { Keychain.load(key: "password") }
 
     func signIn(account acc: Account, password pw: String) async throws {
+        SignInLog.clear()
+        signInLog = []
+        func note(_ entry: SignInEntry) {
+            SignInLog.append(entry)
+            Task { @MainActor in self.signInLog = SignInLog.load() }
+        }
+        note(SignInEntry(time: Date(), stage: "Sign-in", server: acc.email, ok: true, message: "Started. Incoming server \(acc.imapHost.isEmpty ? "(not set)" : "\(acc.imapHost):\(acc.imapPort)"), outgoing server \(acc.smtpHost.isEmpty ? "(not set)" : "\(acc.smtpHost):\(acc.smtpPort)")"))
         var entered: ServerCandidate? = nil
         if !acc.imapHost.isEmpty && !acc.smtpHost.isEmpty {
             entered = ServerCandidate(
@@ -39,7 +48,8 @@ final class AppModel: ObservableObject {
             )
         }
         let candidates = await ServerFinder.candidates(for: acc.email)
-        let chosen = try await ServerFinder.signIn(preferred: acc, entered: entered, candidates: candidates, password: pw)
+        note(SignInEntry(time: Date(), stage: "Find servers", server: "", ok: true, message: "\(candidates.count) server settings found for this address"))
+        let chosen = try await ServerFinder.signIn(preferred: acc, entered: entered, candidates: candidates, password: pw, onAttempt: note)
         Keychain.save(pw, key: "password")
         if let data = try? JSONEncoder().encode(chosen) {
             defaults.set(data, forKey: "MailTrack.account")
@@ -61,6 +71,11 @@ final class AppModel: ObservableObject {
                 _ = try MailService.testInbox(acc, password: pw)
             }
         }.value
+    }
+
+    func clearSignInLog() {
+        SignInLog.clear()
+        signInLog = []
     }
 
     func signOut() {

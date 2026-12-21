@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
@@ -157,7 +158,18 @@ struct SetupView: View {
                 if let m = message {
                     Section {
                         Text(m).foregroundStyle(.red).font(.footnote)
+                        NavigationLink("Open server log") {
+                            SignInLogView()
+                        }
                     }
+                }
+
+                Section {
+                    NavigationLink("Server log (sign-in details)") {
+                        SignInLogView()
+                    }
+                } footer: {
+                    Text("Shows every server the app tried and the full error text from each try. Open it and tap Copy if sign-in fails.")
                 }
 
                 Section {
@@ -196,6 +208,63 @@ struct SetupView: View {
                 message = error.localizedDescription
             }
             busy = false
+        }
+    }
+}
+
+// MARK: - Server log
+
+struct SignInLogView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var copied = false
+
+    var body: some View {
+        List {
+            if model.signInLog.isEmpty {
+                Text("No sign-in tries yet. Tap Sign in and the log will fill here.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(model.signInLog) { e in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(e.server.isEmpty ? e.stage : "\(e.stage) — \(e.server)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(e.ok ? "OK" : "FAILED")
+                            .font(.caption).bold()
+                            .foregroundStyle(e.ok ? .green : .red)
+                    }
+                    Text(e.message)
+                        .font(.footnote)
+                        .foregroundStyle(e.ok ? .primary : .red)
+                        .textSelection(.enabled)
+                    Text(e.time, format: .dateTime.hour().minute().second())
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .navigationTitle("Server log")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    UIPasteboard.general.string = SignInLog.text(model.signInLog)
+                    copied = true
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .disabled(model.signInLog.isEmpty)
+            }
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Clear") {
+                    model.clearSignInLog()
+                    copied = false
+                }
+                .disabled(model.signInLog.isEmpty)
+            }
         }
     }
 }
@@ -489,6 +558,9 @@ struct SettingsView: View {
                 }
                 Section("About") {
                     LabeledContent("Version", value: version)
+                    NavigationLink("Sign-in server log") {
+                        SignInLogView()
+                    }
                     Text("Notifications are checked while the app is open, when you come back to it, and about every 15 minutes in the background when iOS allows it.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

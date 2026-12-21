@@ -66,8 +66,15 @@ enum ServerFinder {
         }
 
         // 3. The mail provider that handles the domain's MX records.
+        //    Also add the port 587 STARTTLS outgoing fallback.
         if let mx = await mxProvider(domain: domain) {
             out.append(mx)
+            if !mx.smtpStartTLS {
+                out.append(ServerCandidate(
+                    imapHost: mx.imapHost, imapPort: mx.imapPort,
+                    smtpHost: mx.smtpHost, smtpPort: 587, smtpStartTLS: true
+                ))
+            }
         }
 
         // 4. Common host names for this domain.
@@ -84,6 +91,14 @@ enum ServerFinder {
         out.append(ServerCandidate(imapHost: "mail.\(domain)", imapPort: 143, smtpHost: "mail.\(domain)", smtpPort: 587, smtpStartTLS: true))
         out.append(ServerCandidate(imapHost: "imap.\(domain)", imapPort: 143, smtpHost: "smtp.\(domain)", smtpPort: 587, smtpStartTLS: true))
 
+        // 5. Hostinger Email (and Titan Email, the other Hostinger mail product)
+        //    as a last fallback, for domains whose MX records we could not read.
+        //    Hostinger: imap.hostinger.com 993 SSL, smtp.hostinger.com 465 SSL,
+        //    or 587 STARTTLS. Titan: imap.titan.email 993, smtp.titan.email 465.
+        out.append(ServerCandidate(imapHost: "imap.hostinger.com", imapPort: 993, smtpHost: "smtp.hostinger.com", smtpPort: 465, smtpStartTLS: false))
+        out.append(ServerCandidate(imapHost: "imap.hostinger.com", imapPort: 993, smtpHost: "smtp.hostinger.com", smtpPort: 587, smtpStartTLS: true))
+        out.append(ServerCandidate(imapHost: "imap.titan.email", imapPort: 993, smtpHost: "smtp.titan.email", smtpPort: 465, smtpStartTLS: false))
+
         return unique(out)
     }
 
@@ -95,11 +110,17 @@ enum ServerFinder {
     /// Tries each candidate with the given password: IMAP sign-in first, then
     /// SMTP sign-in. Returns the first full match. If IMAP works somewhere but
     /// SMTP does not, that account is returned so mail can still be read.
-    static func signIn(preferred: Account, entered: ServerCandidate?, candidates: [ServerCandidate], password: String) async throws -> Account {
+    static func signIn(preferred: Account, entered: ServerCandidate?, candidates: [ServerCandidate], password: String, onAttempt: ((SignInEntry) -> Void)? = nil) async throws -> Account {
         var list: [ServerCandidate] = []
         if let e = entered { list.append(e) }
         list.append(contentsOf: candidates)
         list = unique(list)
+
+        func log(_ stage: String, _ server: String, ok: Bool, _ message: String) {
+            onAttempt?(SignInEntry(time: Date(), stage: stage, server: server, ok: ok, message: message))
+        }
+
+        log("Settings to try", "", ok: true, "\(list.count) server settings")
 
         var lastIMAP = ""
         var lastSMTP = ""
@@ -113,13 +134,17 @@ enum ServerFinder {
             cfg.smtpPort = c.smtpPort
             cfg.smtpStartTLS = c.smtpStartTLS
             let test = cfg
+            let imapLabel = "\(c.imapHost) port \(c.imapPort)\(c.imapPort == 143 ? " STARTTLS" : "")"
+            let smtpLabel = "\(c.smtpHost) port \(c.smtpPort)\(c.smtpStartTLS ? " STARTTLS" : "")"
 
             do {
                 _ = try await Task.detached(priority: .userInitiated) {
                     try MailService.testInbox(test, password: password, timeout: 10)
                 }.value
+                log("Incoming mail (IMAP)", imapLabel, ok: true, "OK")
             } catch {
                 lastIMAP = error.localizedDescription
+                log("Incoming mail (IMAP)", imapLabel, ok: false, lastIMAP)
                 continue
             }
 
@@ -127,19 +152,27 @@ enum ServerFinder {
                 try await Task.detached(priority: .userInitiated) {
                     try SMTP.test(account: test, password: password, timeout: 10)
                 }.value
+                log("Outgoing mail (SMTP)", smtpLabel, ok: true, "OK")
+                log("Result", "", ok: true, "Signed in. IMAP \(imapLabel); SMTP \(smtpLabel)")
                 return test
             } catch {
                 lastSMTP = error.localizedDescription
+                log("Outgoing mail (SMTP)", smtpLabel, ok: false, lastSMTP)
                 if imapWorking == nil { imapWorking = test }
             }
         }
 
-        if let acc = imapWorking { return acc }
+        if let acc = imapWorking {
+            log("Result", "", ok: true, "Signed in for incoming mail only: IMAP \(acc.imapHost) port \(acc.imapPort). Outgoing mail (SMTP) failed on all settings.")
+            return acc
+        }
 
         var parts: [String] = []
         if !lastIMAP.isEmpty { parts.append("Incoming mail (IMAP): \(lastIMAP)") }
         if !lastSMTP.isEmpty { parts.append("Outgoing mail (SMTP): \(lastSMTP)") }
-        throw MailError.auth("Sign-in failed on every server setting tried. " + parts.joined(separator: " "))
+        let summary = "Sign-in failed on every server setting tried. " + parts.joined(separator: " ")
+        log("Result", "", ok: false, summary)
+        throw MailError.auth(summary)
     }
 
     // MARK: - Autoconfig
