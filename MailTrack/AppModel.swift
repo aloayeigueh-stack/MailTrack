@@ -38,18 +38,18 @@ final class AppModel: ObservableObject {
             SignInLog.append(entry)
             Task { @MainActor in self.signInLog = SignInLog.load() }
         }
-        note(SignInEntry(time: Date(), stage: "Sign-in", server: acc.email, ok: true, message: "Started. Incoming server \(acc.imapHost.isEmpty ? "(not set)" : "\(acc.imapHost):\(acc.imapPort)"), outgoing server \(acc.smtpHost.isEmpty ? "(not set)" : "\(acc.smtpHost):\(acc.smtpPort)")"))
-        var entered: ServerCandidate? = nil
-        if !acc.imapHost.isEmpty && !acc.smtpHost.isEmpty {
-            entered = ServerCandidate(
-                imapHost: acc.imapHost, imapPort: acc.imapPort,
-                smtpHost: acc.smtpHost, smtpPort: acc.smtpPort,
-                smtpStartTLS: acc.smtpStartTLS
-            )
+        let imapHost = acc.imapHost.trimmingCharacters(in: .whitespaces)
+        let smtpHost = acc.smtpHost.trimmingCharacters(in: .whitespaces)
+        guard !imapHost.isEmpty && !smtpHost.isEmpty else {
+            throw MailError.auth("Fill in the IMAP host and the SMTP host first.")
         }
-        let candidates = await ServerFinder.candidates(for: acc.email)
-        note(SignInEntry(time: Date(), stage: "Find servers", server: "", ok: true, message: "\(candidates.count) server settings found for this address"))
-        let chosen = try await ServerFinder.signIn(preferred: acc, entered: entered, candidates: candidates, password: pw, onAttempt: note)
+        let entered = ServerCandidate(
+            imapHost: imapHost, imapPort: acc.imapPort,
+            smtpHost: smtpHost, smtpPort: acc.smtpPort,
+            smtpStartTLS: acc.smtpStartTLS
+        )
+        note(SignInEntry(time: Date(), stage: "Sign-in", server: acc.email, ok: true, message: "Using only the servers you typed. Incoming \(entered.imapHost):\(entered.imapPort), outgoing \(entered.smtpHost):\(entered.smtpPort)\(entered.smtpStartTLS ? " STARTTLS" : "")"))
+        let chosen = try await ServerFinder.signIn(preferred: acc, entered: entered, password: pw, onAttempt: note)
         Keychain.save(pw, key: "password")
         if let data = try? JSONEncoder().encode(chosen) {
             defaults.set(data, forKey: "MailTrack.account")
