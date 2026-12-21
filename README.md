@@ -26,5 +26,5 @@ preloads images, so its "open" may be automatic.
 
 ## Version
 
-1.0 (build 1). Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
+3.0 (build 6). Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
 `project.yml` for each shipped build.

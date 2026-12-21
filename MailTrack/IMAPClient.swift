@@ -75,9 +75,12 @@ final class IMAPSession {
             if Date() > deadline { throw MailError.connection("The IMAP server took too long.") }
         }
         let last = lines.last?.text ?? ""
-        let status = String(last.dropFirst(min(last.count, tag.count + 1)).prefix(3))
+        // The tagged answer is "<tag> OK ...", "<tag> NO ..." or "<tag> BAD ...".
+        // Take the status word after the tag and the space; do not count into it.
+        let rest = last.hasPrefix(tag + " ") ? String(last.dropFirst(tag.count + 1)) : ""
+        let status = String(rest.prefix(while: { $0 != " " }))
         if status != "OK" {
-            let msg = String(last.dropFirst(min(last.count, tag.count + 4))).trimmingCharacters(in: .whitespaces)
+            let msg = String(rest.dropFirst(min(rest.count, status.count))).trimmingCharacters(in: .whitespaces)
             let upper = command.uppercased()
             if upper.hasPrefix("LOGIN") || upper.hasPrefix("AUTHENTICATE") {
                 throw MailError.auth("Sign-in failed: \(msg) Check your email and password. Many providers need an app password for mail apps.")
