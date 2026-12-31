@@ -80,10 +80,22 @@ struct MailBody {
     let from: String
     let to: String
     let date: Date
+    /// Plain text of the mail (or the HTML turned into text when there is no plain part).
     let text: String
+    /// HTML part of the mail, cleaned for safe display. Nil when the mail has no HTML.
+    var html: String? = nil
+    /// Inline parts (for example a logo with a Content-ID) that the HTML uses as cid: images.
+    var inlineParts: [MailInlinePart] = []
     var attachments: [MailAttachment] = []
     /// Message-ID header, to match a Sent mail with the copy saved on this phone.
     var messageID: String? = nil
+}
+
+/// A part of the mail that the HTML body shows inside itself (not as a file).
+struct MailInlinePart {
+    let contentID: String
+    let mimeType: String
+    let data: Data
 }
 
 struct MailAttachment {

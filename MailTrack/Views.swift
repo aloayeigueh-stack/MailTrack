@@ -310,6 +310,9 @@ struct MessageView: View {
     @State private var alertText: String?
     @State private var showReply = false
     @State private var deleting = false
+    @State private var allowRemoteImages = false
+    @State private var showPlainText = false
+    @State private var htmlHeight: CGFloat = 200
 
     private var senderAddress: String {
         let from = loaded?.from ?? ""
@@ -337,14 +340,40 @@ struct MessageView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 if let b = loaded {
-                    Text(b.subject).font(.title3).bold()
-                    Text("From: \(b.from)").font(.caption).foregroundStyle(.secondary)
-                    Text("To: \(b.to)").font(.caption).foregroundStyle(.secondary)
-                    Text(AppModel.timeString(b.date)).font(.caption).foregroundStyle(.secondary)
-                    Divider()
-                    Text(b.text).font(.body).textSelection(.enabled)
+                    headerCard(b)
+                    let html = b.html ?? ""
+                    if !html.isEmpty && !showPlainText {
+                        if MIME.hasRemoteImages(html) && !allowRemoteImages {
+                            HStack(spacing: 8) {
+                                Image(systemName: "photo.badge.exclamationmark")
+                                    .foregroundStyle(.secondary)
+                                Text("Remote images are blocked.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Load images") {
+                                    allowRemoteImages = true
+                                }
+                                .font(.caption.bold())
+                            }
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemBackground)))
+                        }
+                        HTMLView(
+                            html: html,
+                            inlineParts: b.inlineParts,
+                            allowRemoteImages: allowRemoteImages,
+                            height: $htmlHeight
+                        )
+                        .frame(height: htmlHeight)
+                        .frame(maxWidth: .infinity)
+                        .background(Color(.systemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    } else {
+                        Text(b.text).font(.body).textSelection(.enabled)
+                    }
                     let serverBroken = b.attachments.isEmpty || b.attachments.contains { $0.data.isEmpty }
                     let files = mailbox == "INBOX" ? b.attachments : model.fixedAttachments(for: b)
                     if !files.isEmpty {
@@ -373,6 +402,15 @@ struct MessageView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if let b = loaded, let html = b.html, !html.isEmpty {
+                    Menu {
+                        Button(showPlainText ? "Show formatted mail" : "Show plain text") {
+                            showPlainText.toggle()
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
                 if mailbox == "INBOX" {
                     Button {
                         showReply = true
@@ -416,6 +454,60 @@ struct MessageView: View {
                 dismiss()
             }
         }
+    }
+
+    /// The sender name without the address, e.g. "Jane Doe" from "Jane Doe <jane@x.com>".
+    private func senderName(_ from: String) -> String {
+        if let i = from.firstIndex(of: "<") {
+            let name = from[..<i].trimmingCharacters(in: CharacterSet(charactersIn: " \""))
+            if !name.isEmpty { return name }
+        }
+        return from.trimmingCharacters(in: .whitespaces)
+    }
+
+    private func senderInitial(_ from: String) -> String {
+        let name = senderName(from)
+        let first = name.first.map { String($0) } ?? "?"
+        return first.uppercased()
+    }
+
+    @ViewBuilder
+    private func headerCard(_ b: MailBody) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(b.subject).font(.title3).bold()
+            HStack(alignment: .top, spacing: 10) {
+                ZStack {
+                    Circle().fill(Color.accentColor.opacity(0.18))
+                    Text(senderInitial(b.from))
+                        .font(.headline)
+                        .foregroundStyle(Color.accentColor)
+                }
+                .frame(width: 38, height: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(senderName(b.from))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .lineLimit(2)
+                    if !senderAddress.isEmpty {
+                        Text(senderAddress)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Text("To: \(b.to)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(b.date.formatted(date: .abbreviated, time: .shortened))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color(.secondarySystemBackground)))
     }
 }
 
